@@ -95,6 +95,21 @@ def slr_build_equivalence_classes(slr_rules: Sequence[TariffGuideTermRule]) -> D
     return slr_classes
 
 
+def slr_build_canon_groups(slr_rules: Sequence[TariffGuideTermRule], slr_at: str) -> Dict[str, str]:
+    """汇总指定时刻生效规则的 规范词 -> 等价组 映射，用于方案类目归属判定。"""
+    slr_groups: Dict[str, str] = {}
+    for slr_rule in sorted(slr_rules, key=lambda r: r.slr_rule_id):
+        if not slr_rule.slr_equiv_grp:
+            continue
+        if not (slr_rule.slr_eff_start <= slr_at < slr_rule.slr_eff_end):
+            continue
+        _, slr_cn, _ = slr_project_nfkc_offsets(slr_rule.slr_canon_dst)
+        slr_key = slr_cn.strip()
+        if slr_key:
+            slr_groups.setdefault(slr_key, slr_rule.slr_equiv_grp.strip().lower())
+    return slr_groups
+
+
 def slr_select_best_rules(slr_rules: Sequence[TariffGuideTermRule], slr_at: str) -> Dict[str, TariffGuideTermRule]:
     slr_active: Dict[str, List[TariffGuideTermRule]] = {}
     for slr_rule in slr_rules:

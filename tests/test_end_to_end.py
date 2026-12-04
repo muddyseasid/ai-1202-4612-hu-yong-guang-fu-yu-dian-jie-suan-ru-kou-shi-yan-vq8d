@@ -91,26 +91,31 @@ class TestTariffGuideEndToEnd(unittest.TestCase):
         st, qr = self._http("POST", "/api/v1/rebates", {'text': '屋顶卖电核对 余电', 'at': '2026-12-02T10:00:00Z', 'zone': '鲁南农网', 'subject_id': 'meter-7041'})
         self.assertEqual(st, 200)
         rid = qr["receipt"]["receipt_id"]
+        self.assertEqual(qr["receipt"]["grid_county"], "鲁南农网")
+        self.assertTrue(any(t["rule_id"] == "G-01" for t in qr["receipt"]["lexicon_terms"]))
 
         st_v1, v1 = self._http("GET", f"/api/v1/receipts/{rid}")
         self.assertEqual(st_v1, 200)
         self.assertTrue(v1["valid"])
+        self.assertEqual(v1["grid_county"], "鲁南农网")
+        self.assertTrue(any(t["rule_id"] == "G-01" for t in v1["lexicon_terms"]))
 
         self._http(
             "POST",
             "/api/v1/lexicon",
             {
-                "rule_id": "L-E2E-01",
-                "source": "联调别名",
-                "canonical": "联调规范词",
-                "priority": 15,
-                "equiv_group": "e2e-grp",
+                "rule_id": "G-01",
+                "source": "屋顶卖电核对",
+                "canonical": "户用光伏余电结算新口径",
+                "priority": 24,
+                "equiv_group": "solar-surplus",
                 "at": "2026-12-02T11:10:00Z",
             },
         )
         st_fb, fb = self._http("POST", f"/api/v1/receipts/{rid}/feedback", {"note": "stale", "at": "2026-12-02T11:11:00Z"})
         self.assertEqual(st_fb, 409)
         self.assertFalse(fb["check"]["valid"])
+        self.assertEqual(fb["check"]["reason_code"], "SLR_LEXICON_SEMANTICS_DRIFT")
 
     def test_http_restriction_survives_restore(self) -> None:
         rows = [{'item_id': 'SLR-1206', 'title': '户用分布式光伏余电上网结算 语音播报账单页', 'zone': '鲁南农网', 'code': 'PV-VOICE-CTRL', 'tags': ['户用分布式光伏余电上网结算', '语音', '对照组', '余电'], 'base_metric': 0.007, 'base_score': 0.9, 'exposure_pos': 2, 'is_new': True, 'arm': 'control', 'layer': 'rebate_flow', 'window_start': '2026-01-01T00:00:00Z', 'window_end': '2027-06-01T00:00:00Z'}]

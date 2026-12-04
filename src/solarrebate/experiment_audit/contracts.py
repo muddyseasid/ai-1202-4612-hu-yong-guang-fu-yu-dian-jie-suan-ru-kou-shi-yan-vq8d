@@ -28,6 +28,12 @@ class SplitReceipt:
     slr_edition_digest: str
     slr_item_ids: Tuple[str, ...] = field(default_factory=tuple)
     slr_feedback_cnt: int = 0
+    slr_grid_county: str = ""
+    slr_category: str = ""
+    slr_categories: Tuple[str, ...] = field(default_factory=tuple)
+    slr_lexicon_terms: Tuple[Dict[str, str], ...] = field(default_factory=tuple)
+    slr_county_digest: str = ""
+    slr_user_id: str = ""
 
     def serialize_slr_receipt(self) -> Dict[str, Any]:
         return {
@@ -39,6 +45,12 @@ class SplitReceipt:
             "edition_digest": self.slr_edition_digest,
             "item_ids": list(self.slr_item_ids),
             "feedback_count": self.slr_feedback_cnt,
+            "grid_county": self.slr_grid_county,
+            "guidance_category": self.slr_category,
+            "guidance_categories": list(self.slr_categories),
+            "lexicon_terms": [dict(t) for t in self.slr_lexicon_terms],
+            "county_digest": self.slr_county_digest,
+            "user_id": self.slr_user_id,
         }
 
 
@@ -50,6 +62,10 @@ class TariffGuideReceiptCheck:
     slr_mismatched: Tuple[str, ...] = field(default_factory=tuple)
     slr_bound_ed: Dict[str, int] = field(default_factory=dict)
     slr_live_ed: Dict[str, int] = field(default_factory=dict)
+    slr_grid_county: str = ""
+    slr_category: str = ""
+    slr_lexicon_terms: Tuple[Dict[str, str], ...] = field(default_factory=tuple)
+    slr_details: Dict[str, Any] = field(default_factory=dict)
 
     def serialize_slr_check(self) -> Dict[str, Any]:
         return {
@@ -59,4 +75,8 @@ class TariffGuideReceiptCheck:
             "mismatched_slots": list(self.slr_mismatched),
             "bound_editions": dict(self.slr_bound_ed),
             "live_editions": dict(self.slr_live_ed),
+            "grid_county": self.slr_grid_county,
+            "guidance_category": self.slr_category,
+            "lexicon_terms": [dict(t) for t in self.slr_lexicon_terms],
+            "details": dict(self.slr_details),
         }

@@ -62,8 +62,8 @@ class TestTariffGuideAudit(unittest.TestCase):
         finally:
             reopened.close()
 
-    def test_stale_receipt_rejected_after_mutation(self) -> None:
-        """TRAP-35: 上游词典变更推进世代后，沿用旧回执提交反馈立即触发陈旧异常。"""
+    def test_unrelated_lexicon_mutation_keeps_receipt_valid(self) -> None:
+        """TRAP-35: 词典新增与本户查询无关的规则时，旧回执不一律作废，仍照常核验。"""
         slip = self._issue_sample()
         self.lex.upsert_slr_rule(
             {
@@ -78,8 +78,29 @@ class TestTariffGuideAudit(unittest.TestCase):
             "2026-12-02T10:30:00Z",
         )
         chk = self.svc.verify_slr_receipt(slip.slr_receipt_id)
+        self.assertTrue(chk.slr_valid)
+        res = self.svc.submit_slr_feedback(slip.slr_receipt_id, "still-valid", "2026-12-02T10:35:00Z")
+        self.assertTrue(res["accepted"])
+
+    def test_applied_semantics_drift_invalidates_receipt(self) -> None:
+        """TRAP-35: 该户当时采用的词义规则被改写后，旧引导失效并拦截陈旧回执反馈。"""
+        slip = self._issue_sample()
+        self.lex.upsert_slr_rule(
+            {
+                "rule_id": "G-01",
+                "source": "屋顶卖电核对",
+                "canonical": "户用光伏余电结算新口径",
+                "priority": 24,
+                "equiv_group": "solar-surplus",
+                "eff_start": "2026-01-01T00:00:00Z",
+                "eff_end": "2027-01-01T00:00:00Z",
+            },
+            "2026-12-02T10:30:00Z",
+        )
+        chk = self.svc.verify_slr_receipt(slip.slr_receipt_id)
         self.assertFalse(chk.slr_valid)
         self.assertIn("lexicon", chk.slr_mismatched)
+        self.assertEqual(chk.slr_block_reason, "SLR_LEXICON_SEMANTICS_DRIFT")
         with self.assertRaises(TariffGuideStaleReceiptError):
             self.svc.submit_slr_feedback(slip.slr_receipt_id, "stale-note", "2026-12-02T10:35:00Z")
 

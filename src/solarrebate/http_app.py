@@ -31,8 +31,8 @@ SLR_ROUTES: Tuple[Dict[str, str], ...] = (
     {"method": "POST", "path": "/api/v1/telemetry", "summary": "写入双时点遥测或实验指标读数"},
     {"method": "POST", "path": "/api/v1/breaker/trip", "summary": "手工触发保护熔断"},
     {"method": "POST", "path": "/api/v1/breaker/reset", "summary": "重置保护熔断开关"},
-    {"method": "GET", "path": "/api/v1/receipts/<receipt_id>", "summary": "核验历史回执是否仍与在线世代一致"},
-    {"method": "POST", "path": "/api/v1/receipts/<receipt_id>/feedback", "summary": "提交绑定回执的业务反馈（陈旧回执返回 409）"},
+    {"method": "GET", "path": "/api/v1/receipts/<receipt_id>", "summary": "核验回执能否照原引导核账（县域/词义选择性校验，授权过期返回 403）"},
+    {"method": "POST", "path": "/api/v1/receipts/<receipt_id>/feedback", "summary": "提交绑定回执的业务反馈（失效回执 409，越权核账 403）"},
 )
 
 
@@ -157,10 +157,14 @@ class TariffGuideRequestHandler(BaseHTTPRequestHandler):
         if route.startswith("/api/v1/receipts/"):
             rid = urllib.parse.unquote(route[len("/api/v1/receipts/"):])
             if "/" not in rid and rid:
-                chk = self._pipe.verify_slr_receipt(rid)
+                v_user = qs.get("user_id", [""])[0]
+                v_at = qs.get("at", [""])[0] or None
+                chk = self._pipe.verify_slr_receipt(rid, user_id=v_user, at=v_at)
                 code = HTTPStatus.OK if chk["valid"] else HTTPStatus.CONFLICT
                 if chk["reason_code"] == "SLR_RECEIPT_NOT_FOUND":
                     code = HTTPStatus.NOT_FOUND
+                elif chk["reason_code"] in ("SLR_GRANT_EXPIRED", "SLR_OPERATOR_SUSPENDED"):
+                    code = HTTPStatus.FORBIDDEN
                 self._send_slr_json(code, chk)
                 return
 
@@ -262,6 +266,7 @@ class TariffGuideRequestHandler(BaseHTTPRequestHandler):
                     receipt_id=rid,
                     note=str(body.get("note", "verified")),
                     at=at,
+                    user_id=str(body.get("user_id", "")),
                 )
                 self._send_slr_json(HTTPStatus.OK, res)
                 return
@@ -273,11 +278,17 @@ class TariffGuideRequestHandler(BaseHTTPRequestHandler):
         except TariffGuidePipelineConflictError as exc:
             self._send_slr_json(HTTPStatus.CONFLICT, {"error": str(exc), "conflict": True})
         except TariffGuidePipelineStaleReceiptError as exc:
+            slr_chk_data = exc.slr_check.serialize_slr_check()
+            slr_status = (
+                HTTPStatus.FORBIDDEN
+                if exc.slr_check.slr_block_reason in ("SLR_GRANT_EXPIRED", "SLR_OPERATOR_SUSPENDED")
+                else HTTPStatus.CONFLICT
+            )
             self._send_slr_json(
-                HTTPStatus.CONFLICT,
+                slr_status,
                 {
                     "error": "SLR_STALE_RECEIPT",
-                    "check": exc.slr_check.serialize_slr_check(),
+                    "check": slr_chk_data,
                 },
             )
         except (ValueError, KeyError, TypeError) as exc:

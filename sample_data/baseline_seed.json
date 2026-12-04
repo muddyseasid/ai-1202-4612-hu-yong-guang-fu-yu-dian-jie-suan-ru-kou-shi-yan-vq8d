@@ -127,6 +127,26 @@
       "layer": "rebate_flow",
       "window_start": "2026-01-01T00:00:00Z",
       "window_end": "2027-06-01T00:00:00Z"
+    },
+    {
+      "item_id": "SLR-1301",
+      "title": "工商业峰谷电费查询 峰谷卖电核对页",
+      "zone": "鲁南农网",
+      "code": "CI-PEAK-CTRL",
+      "tags": [
+        "工商业峰谷电费查询",
+        "峰谷",
+        "对照组",
+        "卖电核对"
+      ],
+      "base_metric": 0.009,
+      "base_score": 0.88,
+      "exposure_pos": 2,
+      "is_new": false,
+      "arm": "control",
+      "layer": "rebate_flow",
+      "window_start": "2026-01-01T00:00:00Z",
+      "window_end": "2027-06-01T00:00:00Z"
     }
   ],
   "restrictions": [

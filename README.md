@@ -8,6 +8,8 @@
 
 - **零第三方依赖**：全程仅使用 Python 3.11 标准库（`sqlite3`、`http.server.ThreadingHTTPServer`、`dataclasses`、`argparse`、`unittest`），无需联网装包。
 - **持久化状态与版本传播**：内置 SQLite WAL 账本与原子 JSON 回执导出，维护 `lexicon`、`catalog`、`restriction`、`telemetry` 四维世代号。
+- **类目命名空间隔离召回**：户用余电与工商业峰谷共指查询按词典等价组互斥分流，召回不串进另一类方案。
+- **回执选择性核验**：回执记录核账县域与签发时词义快照，按 授权窗口 / 词义漂移 / 本县目录摘要 / 停办状态 判定能否照原引导核账；他县调价与他类变更不作废本县回执，授权过期以 403 拦截越权核账。
 - **双形态交互**：提供结构化 CLI 子命令与 JSON HTTP API，内置 `sample_data/baseline_seed.json` 与 `sample_data/dirty_scenario.json`。
 
 ## 模块结构
@@ -18,7 +20,7 @@
 - **M4 `plan_recall`（电价条文与县域召回）**：组合电价倒排与县域适配规则进行抗尺差 RRF 召回。
 - **M5 `bucket_health`（分桶健康与失衡监测）**：双时点汇总实验桶失败归因与 SRM 偏移并在缺测时保守兜底。
 - **M6 `traffic_splitter`（正交互斥分流与降级）**：执行冲突域互斥分桶，触发失败阈值即持久化熔断并回退对照组。
-- **M7 `experiment_audit`（实验归因与回执核对）**：记录分桶、层版本与熔断态，实验变更后作废旧会话回执。
+- **M7 `experiment_audit`（实验归因与回执核对）**：记录分桶、层版本与熔断态，按县域与词义选择性核验回执并拦截越权核账。
 
 ## 快速开始
 

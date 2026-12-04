@@ -12,6 +12,7 @@ from solarrebate.tariff_catalog.service import TariffGuideCatalogConflictError, 
 from solarrebate.eligibility_fence.service import TariffGuideRestrictionService
 from solarrebate.plan_recall.service import TariffGuideRecallService
 from solarrebate.bucket_health.service import TariffGuideTelemetryService
+from solarrebate.traffic_splitter.contracts import TariffGuideRankingPlan
 from solarrebate.traffic_splitter.service import TariffGuideRankerService
 from solarrebate.experiment_audit.service import TariffGuideAuditService, TariffGuideStaleReceiptError
 
@@ -30,6 +31,16 @@ class RebateRouterPipeline:
         self.slr_telemetry = TariffGuideTelemetryService(conn)
         self.slr_ranker = TariffGuideRankerService(conn)
         self.slr_audit = TariffGuideAuditService(conn)
+
+    @staticmethod
+    def _slr_resolve_receipt_county(zone: str, plan: TariffGuideRankingPlan) -> str:
+        """核账县域：优先取查询指定分区；缺省时若全部引导方案同属一县则归并该县。"""
+        if zone:
+            return zone
+        slr_counties = {e.grid_county for e in plan.slr_entries if e.grid_county}
+        if len(slr_counties) == 1:
+            return next(iter(slr_counties))
+        return ""
 
     def read_slr_status(self) -> Dict[str, Any]:
         """汇总数据库模式、表记录数、四维世代与熔断状态。"""
@@ -89,6 +100,7 @@ class RebateRouterPipeline:
                 layer,
                 at,
             )
+            slr_county = self._slr_resolve_receipt_county(zone, plan)
             slip = self.slr_audit.issue_slr_receipt(
                 parsed,
                 visibility,
@@ -97,6 +109,8 @@ class RebateRouterPipeline:
                 bundle.slr_tel_gen,
                 at,
                 export_receipt_path,
+                slr_county=slr_county,
+                slr_user_id=user_id or "",
             )
             plan_data = plan.serialize_slr_plan()
             return {
@@ -178,14 +192,14 @@ class RebateRouterPipeline:
         with self.slr_lock:
             return self.slr_ranker.reset_slr_breaker(at)
 
-    def verify_slr_receipt(self, receipt_id: str) -> Dict[str, Any]:
+    def verify_slr_receipt(self, receipt_id: str, user_id: str = "", at: Optional[str] = None) -> Dict[str, Any]:
         with self.slr_lock:
-            chk = self.slr_audit.verify_slr_receipt(receipt_id)
+            chk = self.slr_audit.verify_slr_receipt(receipt_id, slr_at=at, slr_user_id=user_id)
             return chk.serialize_slr_check()
 
-    def submit_slr_feedback(self, receipt_id: str, note: str, at: str) -> Dict[str, Any]:
+    def submit_slr_feedback(self, receipt_id: str, note: str, at: str, user_id: str = "") -> Dict[str, Any]:
         with self.slr_lock:
-            return self.slr_audit.submit_slr_feedback(receipt_id, note, at)
+            return self.slr_audit.submit_slr_feedback(receipt_id, note, at, slr_user_id=user_id)
 
 
 TariffGuidePipelineConflictError = TariffGuideCatalogConflictError

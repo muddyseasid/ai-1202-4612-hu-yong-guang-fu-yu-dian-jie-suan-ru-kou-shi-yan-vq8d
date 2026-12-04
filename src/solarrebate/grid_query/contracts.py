@@ -73,6 +73,10 @@ class TariffGuideParsedQuery:
     slr_equiv_map: Dict[str, Tuple[str, ...]] = field(default_factory=dict)
     slr_overlaps: Tuple[TariffGuideOverlapWarning, ...] = field(default_factory=tuple)
     slr_carryover: Tuple[str, ...] = field(default_factory=tuple)
+    slr_applied_rules: Tuple[Dict[str, str], ...] = field(default_factory=tuple)
+    slr_categories: Tuple[str, ...] = field(default_factory=tuple)
+    slr_category: str = ""
+    slr_canon_groups: Dict[str, str] = field(default_factory=dict)
 
     def serialize_slr_query(self) -> Dict[str, Any]:
         return {
@@ -85,4 +89,7 @@ class TariffGuideParsedQuery:
             "equivalence_classes": {k: list(v) for k, v in self.slr_equiv_map.items()},
             "overlaps": [ow.serialize_slr_overlap() for ow in self.slr_overlaps],
             "context_carryover": list(self.slr_carryover),
+            "applied_rules": [dict(r) for r in self.slr_applied_rules],
+            "guidance_category": self.slr_category,
+            "guidance_categories": list(self.slr_categories),
         }

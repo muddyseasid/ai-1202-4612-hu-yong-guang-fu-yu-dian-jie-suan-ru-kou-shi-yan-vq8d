@@ -27,4 +27,6 @@ class TariffGuideRecallService:
             slr_mreason=slr_vis.slr_mask_reason,
             slr_bscale=slr_bscale,
             slr_sscale=slr_sscale,
+            slr_qcats=slr_parsed.slr_categories,
+            slr_canon_groups=slr_parsed.slr_canon_groups,
         )

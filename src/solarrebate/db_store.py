@@ -105,7 +105,13 @@ def _build_slr_schema_statements() -> Tuple[str, ...]:
             slr_editions_json TEXT NOT NULL,
             slr_edition_digest TEXT NOT NULL,
             slr_result_ids_json TEXT NOT NULL,
-            slr_feedback_cnt INTEGER NOT NULL DEFAULT 0
+            slr_feedback_cnt INTEGER NOT NULL DEFAULT 0,
+            slr_grid_county TEXT NOT NULL DEFAULT '',
+            slr_category TEXT NOT NULL DEFAULT '',
+            slr_categories_json TEXT NOT NULL DEFAULT '[]',
+            slr_lexicon_terms_json TEXT NOT NULL DEFAULT '[]',
+            slr_county_digest TEXT NOT NULL DEFAULT '',
+            slr_user_id TEXT NOT NULL DEFAULT ''
         )
         """,
         """
@@ -145,11 +151,29 @@ class SolarGridLedger:
         with self._slr_conn:
             for ddl_sql in _build_slr_schema_statements():
                 self._slr_conn.execute(ddl_sql)
+            self._migrate_slr_receipt_columns()
             for slot_name in SLR_EDITION_SLOTS:
                 self._slr_conn.execute(
                     "INSERT OR IGNORE INTO slr_edition_ledger (slr_domain_slot, slr_generation, slr_updated_at) VALUES (?, ?, ?)",
                     (slot_name, 1, init_at),
                 )
+
+    def _migrate_slr_receipt_columns(self) -> None:
+        """为历史库补齐回执扩展列（核账县域、引导类目、词义快照、县域摘要、核账用户）。"""
+        slr_existing = {
+            str(r[1]) for r in self._slr_conn.execute("PRAGMA table_info(slr_issued_receipts)").fetchall()
+        }
+        slr_new_cols = {
+            "slr_grid_county": "TEXT NOT NULL DEFAULT ''",
+            "slr_category": "TEXT NOT NULL DEFAULT ''",
+            "slr_categories_json": "TEXT NOT NULL DEFAULT '[]'",
+            "slr_lexicon_terms_json": "TEXT NOT NULL DEFAULT '[]'",
+            "slr_county_digest": "TEXT NOT NULL DEFAULT ''",
+            "slr_user_id": "TEXT NOT NULL DEFAULT ''",
+        }
+        for slr_col, slr_ddl in slr_new_cols.items():
+            if slr_col not in slr_existing:
+                self._slr_conn.execute(f"ALTER TABLE slr_issued_receipts ADD COLUMN {slr_col} {slr_ddl}")
 
     def fetch_slr_counts(self) -> Dict[str, int]:
         """返回关键表当前记录数，用于健康检查与运维巡检。"""

@@ -32,6 +32,8 @@ class TariffGuideRecallResult:
     slr_tier_used: int
     slr_trace: Tuple[str, ...] = field(default_factory=tuple)
     slr_hits: Tuple[TariffGuideRecallHit, ...] = field(default_factory=tuple)
+    slr_qcats: Tuple[str, ...] = field(default_factory=tuple)
+    slr_ns_excluded: Tuple[str, ...] = field(default_factory=tuple)
 
     def serialize_slr_recall(self) -> Dict[str, Any]:
         return {
@@ -39,4 +41,6 @@ class TariffGuideRecallResult:
             "relaxation_tier": self.slr_tier_used,
             "relaxation_trace": list(self.slr_trace),
             "hits": [h.serialize_slr_hit() for h in self.slr_hits],
+            "guidance_categories": list(self.slr_qcats),
+            "namespace_excluded_ids": list(self.slr_ns_excluded),
         }

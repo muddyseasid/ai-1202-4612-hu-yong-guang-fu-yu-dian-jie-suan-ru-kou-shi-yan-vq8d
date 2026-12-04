@@ -3,6 +3,7 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from solarrebate.grid_query.contracts import TariffGuideParsedQuery, TariffGuideTermRule
 from solarrebate.grid_query.tariff_lexicon import (
+    slr_build_canon_groups,
     slr_build_equivalence_classes,
     slr_detect_rule_overlaps,
     slr_merge_dialog_context,
@@ -91,6 +92,9 @@ class TariffGuideLexiconService:
                 slr_exp.append(slr_ct)
         slr_eq = slr_build_equivalence_classes(slr_rules)
         slr_ovs = slr_detect_rule_overlaps(slr_rules)
+        slr_applied = self._slr_collect_applied_rules(slr_rules, slr_sp)
+        slr_cats = tuple(sorted({r["equiv_group"] for r in slr_applied if r["equiv_group"]}))
+        slr_main_cat = self._slr_dominant_category(slr_rules, slr_sp)
         return TariffGuideParsedQuery(
             rebate_query=rebate_query,
             slr_norm_query=slr_ntxt,
@@ -101,4 +105,48 @@ class TariffGuideLexiconService:
             slr_equiv_map=slr_eq,
             slr_overlaps=tuple(slr_ovs),
             slr_carryover=slr_carry,
+            slr_applied_rules=slr_applied,
+            slr_categories=slr_cats,
+            slr_category=slr_main_cat,
+            slr_canon_groups=slr_build_canon_groups(slr_rules, slr_at),
         )
+
+    @staticmethod
+    def _slr_collect_applied_rules(
+        slr_rules: Sequence[TariffGuideTermRule],
+        slr_spans: Sequence[Any],
+    ) -> tuple:
+        """按查询实际命中的词条跨度归集当时采用的词义规则（源词 -> 规范词/等价组）。"""
+        slr_by_id = {r.slr_rule_id: r for r in slr_rules}
+        slr_fired: Dict[str, TariffGuideTermRule] = {}
+        for slr_span in slr_spans:
+            slr_rid = getattr(slr_span, "slr_rule_id", "")
+            if slr_rid and slr_rid in slr_by_id:
+                slr_fired[slr_rid] = slr_by_id[slr_rid]
+        return tuple(
+            {
+                "rule_id": r.slr_rule_id,
+                "source": r.slr_alias_src,
+                "canonical": r.slr_canon_dst,
+                "equiv_group": r.slr_equiv_grp.strip().lower(),
+            }
+            for _, r in sorted(slr_fired.items())
+        )
+
+    @staticmethod
+    def _slr_dominant_category(
+        slr_rules: Sequence[TariffGuideTermRule],
+        slr_spans: Sequence[Any],
+    ) -> str:
+        """在命中规则中按优先级与规则号确定主导引导类目（等价组）。"""
+        slr_by_id = {r.slr_rule_id: r for r in slr_rules}
+        slr_fired = [
+            slr_by_id[getattr(sp, "slr_rule_id", "")]
+            for sp in slr_spans
+            if getattr(sp, "slr_rule_id", "") in slr_by_id
+        ]
+        slr_grouped = [r for r in slr_fired if r.slr_equiv_grp.strip()]
+        if not slr_grouped:
+            return ""
+        slr_best = sorted(slr_grouped, key=lambda r: (-r.slr_rule_prio, r.slr_rule_id))[0]
+        return slr_best.slr_equiv_grp.strip().lower()

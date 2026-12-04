@@ -2,10 +2,43 @@ import math
 import re
 from typing import Dict, List, Sequence, Tuple
 
+from solarrebate.grid_query.tariff_lexicon import slr_project_nfkc_offsets
 from solarrebate.tariff_catalog.contracts import TariffGuideCatalogItem
 from solarrebate.plan_recall.contracts import TariffGuideRecallHit, TariffGuideRecallResult
 
 _SLR_DOC_TOK_RE = re.compile(r"[0-9a-zA-Z\u4e00-\u9fff]+")
+
+def slr_resolve_plan_categories(
+    tariff_plan: TariffGuideCatalogItem,
+    slr_canon_groups: Dict[str, str],
+) -> Tuple[str, ...]:
+    """按词典 规范词 -> 等价组 映射判定方案所属引导类目；未识别类目的方案返回空组。"""
+    if not slr_canon_groups:
+        return ()
+    slr_blob = f"{tariff_plan.rebate_title} {' '.join(tariff_plan.slr_tags)}"
+    _, slr_norm, _ = slr_project_nfkc_offsets(slr_blob)
+    slr_cats = {grp for canon, grp in slr_canon_groups.items() if canon and canon in slr_norm}
+    return tuple(sorted(c for c in slr_cats if c))
+
+
+def slr_namespace_filter(
+    tariff_plans: Sequence[TariffGuideCatalogItem],
+    slr_qcats: Sequence[str],
+    slr_canon_groups: Dict[str, str],
+) -> Tuple[List[TariffGuideCatalogItem], Tuple[str, ...]]:
+    """户用余电与工商业峰谷等类目互斥：查询已定类目时，剔除明确归属其他类目的方案。"""
+    slr_qset = {c for c in slr_qcats if c}
+    if not slr_qset:
+        return list(tariff_plans), ()
+    slr_kept: List[TariffGuideCatalogItem] = []
+    slr_dropped: List[str] = []
+    for tariff_plan in tariff_plans:
+        slr_pcats = set(slr_resolve_plan_categories(tariff_plan, slr_canon_groups))
+        if slr_pcats and slr_pcats.isdisjoint(slr_qset):
+            slr_dropped.append(tariff_plan.plan_id)
+            continue
+        slr_kept.append(tariff_plan)
+    return slr_kept, tuple(sorted(slr_dropped))
 
 
 def slr_doc_tokens(tariff_plan: TariffGuideCatalogItem) -> List[str]:
@@ -161,13 +194,17 @@ def slr_execute_recall(
     slr_mreason: str = "",
     slr_bscale: float = 1.0,
     slr_sscale: float = 1.0,
+    slr_qcats: Sequence[str] = (),
+    slr_canon_groups: Dict[str, str] | None = None,
 ) -> TariffGuideRecallResult:
+    slr_qcat_tuple = tuple(c for c in slr_qcats if c)
     if slr_all_masked:
         return TariffGuideRecallResult(
             slr_status=slr_mreason or "SLR_ALL_MASKED",
             slr_tier_used=0,
             slr_trace=("slr:all_candidates_masked",),
             slr_hits=(),
+            slr_qcats=slr_qcat_tuple,
         )
     if not slr_vis_items:
         return TariffGuideRecallResult(
@@ -175,12 +212,26 @@ def slr_execute_recall(
             slr_tier_used=0,
             slr_trace=("slr:visible_corpus_empty",),
             slr_hits=(),
+            slr_qcats=slr_qcat_tuple,
         )
     slr_trc: List[str] = ["slr:tier0_strict_visible_recall"]
-    slr_rhits = _slr_dual_pass(slr_vis_items, slr_qterms, slr_tzone, slr_bscale, slr_sscale, slr_tier=0)
+    slr_pool, slr_ns_dropped = slr_namespace_filter(slr_vis_items, slr_qcat_tuple, slr_canon_groups or {})
+    if slr_ns_dropped:
+        slr_trc.append("slr:namespace_isolated:" + ",".join(slr_qcat_tuple))
+    if not slr_pool:
+        slr_trc.append("slr:namespace_pool_empty")
+        return TariffGuideRecallResult(
+            slr_status="SLR_ZERO_RELEVANT_HITS",
+            slr_tier_used=0,
+            slr_trace=tuple(slr_trc),
+            slr_hits=(),
+            slr_qcats=slr_qcat_tuple,
+            slr_ns_excluded=slr_ns_dropped,
+        )
+    slr_rhits = _slr_dual_pass(slr_pool, slr_qterms, slr_tzone, slr_bscale, slr_sscale, slr_tier=0)
 
     if not slr_rhits and slr_tzone:
-        slr_rhits = _slr_dual_pass(slr_vis_items, slr_qterms, "", slr_bscale, slr_sscale, slr_tier=0)
+        slr_rhits = _slr_dual_pass(slr_pool, slr_qterms, "", slr_bscale, slr_sscale, slr_tier=0)
 
     if not slr_rhits:
         slr_trc.append("slr:zero_relevant_hits")
@@ -189,6 +240,8 @@ def slr_execute_recall(
             slr_tier_used=0,
             slr_trace=tuple(slr_trc),
             slr_hits=(),
+            slr_qcats=slr_qcat_tuple,
+            slr_ns_excluded=slr_ns_dropped,
         )
     slr_tu = slr_rhits[0].slr_tier
     slr_code = "SLR_RELAXED_OK" if slr_tu > 0 else "SLR_OK"
@@ -197,4 +250,6 @@ def slr_execute_recall(
         slr_tier_used=slr_tu,
         slr_trace=tuple(slr_trc),
         slr_hits=tuple(slr_rhits),
+        slr_qcats=slr_qcat_tuple,
+        slr_ns_excluded=slr_ns_dropped,
     )
